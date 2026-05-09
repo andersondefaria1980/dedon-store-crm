@@ -1,0 +1,457 @@
+{
+  "meta": {
+    "product": "Dedon Store CRM",
+    "feature": "Cadastro de clientes em nuvem com histórico e importação de vendas por CSV",
+    "prd_owner": "Anderson de Faria, Dono da Loja",
+    "version": "1.0"
+  },
+  "context": {
+    "summary": "Novo sistema web em nuvem para centralizar cadastro de clientes, histórico de relacionamento e histórico de vendas via CSV do PDV, substituindo planilhas compartilhadas no Google Drive e melhorando consistência e continuidade no atendimento.",
+    "target_audience": [
+      "Vendedores e atendentes",
+      "Gerente",
+      "Dono da loja",
+      "Suporte"
+    ],
+    "key_use_cases": [
+      "Consultar perfil do cliente (nome ou CPF) com histórico de compras e relacionamento para atendimento personalizado",
+      "Cadastrar novo cliente com dados completos e dados comerciais para consulta futura",
+      "Registrar interações pós-venda no histórico de relacionamento para manter continuidade do atendimento",
+      "Importar vendas do PDV via CSV e refletir histórico na ficha do cliente"
+    ],
+    "deployment_context": {
+      "type": "new_system",
+      "description": "Sistema web novo em container para testes locais; API REST JSON versionada /v1; frontend React; backend Node.js; PostgreSQL. Cloud e hospedagem a definir após validação local."
+    },
+    "problems": [
+      {
+        "description": "Dados desatualizados e fragmentados em planilhas compartilhadas no Google Drive",
+        "impact": "Lentidão no atendimento, suporte inadequado, perda de oportunidades; exemplo real com busca de mais de 20 minutos e cliente insatisfeito que não retornou.",
+        "priority": "high"
+      },
+      {
+        "description": "Registro manual inconsistente de compras mesmo com abas separadas na planilha",
+        "impact": "Histórico incompleto e dados desatualizados para análise e atendimento.",
+        "priority": "high"
+      },
+      {
+        "description": "Histórico de compras em fonte separada e desatualizada",
+        "impact": "Dificuldade em reclamações e análise de perfil no momento do atendimento.",
+        "priority": "high"
+      }
+    ]
+  },
+  "goals": [
+    {
+      "goal": "Melhorar velocidade do atendimento",
+      "metric": "p95 do tempo de atendimento",
+      "target": "Reduzir de 25 minutos para 12,5 minutos (redução de 50 por cento)"
+    },
+    {
+      "goal": "Aumentar conversão nas vendas",
+      "metric": "Taxa de conversão (vendas / atendimentos)",
+      "target": "Elevar de 5 por cento para 7,5 por cento (aumento de 50 por cento)"
+    },
+    {
+      "goal": "Reduzir insatisfação relacionada a falhas de histórico e atendimento",
+      "metric": "Reclamações por mês",
+      "target": "Reduzir de 50 para 25 reclamações por mês (redução de 50 por cento)"
+    },
+    {
+      "goal": "Centralizar histórico para personalização",
+      "metric": "Cobertura do histórico de vendas na ficha após importação bem-sucedida",
+      "target": "Hipótese de produto: vendas importáveis do CSV do PDV ficam visíveis na ficha do cliente sem duplicar pedido"
+    }
+  ],
+  "scope": {
+    "in_scope": [
+      "Autenticação obrigatória com perfis fixos: vendedor, gerente, dono, suporte (sem gestão avançada de permissões customizadas)",
+      "Cadastro de clientes com validações e abertura da ficha após salvar",
+      "Listagem paginada de clientes com filtro por nome ou CPF e mensagem quando vazio",
+      "Registro de histórico de relacionamento na ficha com lista no painel direito",
+      "Importação manual de CSV de vendas do PDV com registro de tentativas de importação e atualização da lista após conclusão",
+      "Histórico de vendas na ficha do cliente após importação",
+      "Auditoria de alterações em cadastro e histórico de relacionamento com trilha consultável",
+      "Integrações planejadas: serviço de CEP e serviço de e-mail",
+      "Containers para testes locais; definição de cloud depois"
+    ],
+    "out_of_scope": [
+      "App mobile nativo",
+      "Automações de marketing",
+      "Integração direta com PDV via API",
+      "Segmentação avançada de clientes",
+      "WhatsApp",
+      "Gestão avançada de permissões (papéis customizados, matriz detalhada)",
+      "Edição de cadastro de cliente após criação nesta entrega",
+      "Busca interna em histórico de relacionamento e em histórico de vendas nesta entrega",
+      "Edição e exclusão de histórico de relacionamento após salvo nesta entrega"
+    ]
+  },
+  "functional_requirements": [
+    {
+      "id": "FR-001",
+      "name": "Cadastro de clientes (criação)",
+      "description": "Cadastro com dados pessoais, contato, endereço e dados comerciais, com validações e abertura da ficha após sucesso.",
+      "main_flow": [
+        "Usuário autenticado acessa o menu de cadastro",
+        "Preenche dados pessoais, contato, endereço e comerciais",
+        "Clica em salvar",
+        "Sistema valida e persiste",
+        "Sistema mostra sucesso e abre ficha com dados",
+        "Cliente fica disponível na listagem"
+      ],
+      "alternative_flows": [
+        "CPF já cadastrado: bloquear com mensagem específica",
+        "Obrigatórios faltando ou formato inválido: bloquear salvamento; botão salvar só habilita com obrigatórios válidos"
+      ],
+      "known_errors": [
+        "CPF inválido",
+        "Campos obrigatórios não preenchidos",
+        "Formato inválido de campos",
+        "Erro do servidor ao salvar"
+      ],
+      "priority": "high"
+    },
+    {
+      "id": "FR-002",
+      "name": "Listagem e filtro de clientes",
+      "description": "Listagem paginada com filtros no topo por nome ou CPF.",
+      "main_flow": [
+        "Usuário autenticado acessa listagem",
+        "Sistema mostra lista paginada",
+        "Usuário filtra por nome ou CPF",
+        "Sistema retorna resultados",
+        "Usuário abre ficha do cliente"
+      ],
+      "alternative_flows": [
+        "Nenhum resultado: lista vazia com texto nenhum cliente encontrado de acordo com os filtros aplicados"
+      ],
+      "known_errors": [
+        "Erro retornado pelo servidor ao carregar ou buscar"
+      ],
+      "priority": "high"
+    },
+    {
+      "id": "FR-003",
+      "name": "Registro de histórico de relacionamento (criação e visualização)",
+      "description": "Registrar interação com data hora, tipo de relacionamento, tipo de contato, título e descrição; exibir lista no painel direito da ficha.",
+      "main_flow": [
+        "Abrir ficha a partir da listagem",
+        "Preencher data hora com opção de data atual",
+        "Selecionar tipo de relacionamento e tipo de contato",
+        "Informar título e descrição",
+        "Salvar",
+        "Lista no painel direito é atualizada"
+      ],
+      "alternative_flows": [
+        "Campo obrigatório faltando: impedir salvar e informar campos pendentes"
+      ],
+      "known_errors": [
+        "Campos obrigatórios faltando",
+        "Data hora inválida",
+        "Erro do servidor ao salvar"
+      ],
+      "priority": "medium"
+    },
+    {
+      "id": "FR-004",
+      "name": "Importação de histórico de vendas via CSV do PDV",
+      "description": "Importar CSV com codigoCliente codigoPedido dataHora valorVenda Produto Quantidade; validar; associar ao cliente; registrar importações; idempotência sem duplicar pedido.",
+      "main_flow": [
+        "Exportar CSV do PDV",
+        "Acessar tela de importação com listagem de importações",
+        "Selecionar arquivo e importar",
+        "Validar formato e colunas",
+        "Processar linhas e associar por codigoCliente",
+        "Aplicar idempotência por codigoPedido e cliente consistente",
+        "Mostrar sucesso e atualizar lista de importações",
+        "Vendas aparecem na ficha do cliente"
+      ],
+      "alternative_flows": [
+        "Arquivo inválido ou colunas divergentes: bloquear",
+        "Dados inválidos por coluna: informar X linhas com erro com detalhe por linha",
+        "Cliente não encontrado: não importar linha e reportar",
+        "Duplicidade: não importar novamente"
+      ],
+      "known_errors": [
+        "arquivo inválido",
+        "coluna obrigatória faltando",
+        "X linhas com erro",
+        "cliente não encontrado",
+        "Erro do servidor no processamento"
+      ],
+      "priority": "low"
+    },
+    {
+      "id": "FR-005",
+      "name": "Autenticação e perfis fixos",
+      "description": "Login obrigatório e perfis fixos vendedor gerente dono suporte sem matriz avançada.",
+      "main_flow": [
+        "Acessar sistema",
+        "Informar credenciais",
+        "Autenticar e associar perfil",
+        "Aplicar autorização mínima às telas e ações da entrega"
+      ],
+      "alternative_flows": [
+        "Credenciais inválidas: bloquear acesso"
+      ],
+      "known_errors": [
+        "Falha de autenticação",
+        "Erro do servidor"
+      ],
+      "priority": "high"
+    },
+    {
+      "id": "FR-006",
+      "name": "Auditoria consultável",
+      "description": "Registrar e consultar trilha para eventos relevantes de cadastro e histórico de relacionamento.",
+      "main_flow": [
+        "Evento de criação ou alteração relevante ocorre",
+        "Registrar usuário entidade tipo de evento timestamp",
+        "Usuário autorizado consulta quando necessário"
+      ],
+      "known_errors": [
+        "Erro do servidor ao registrar ou consultar auditoria"
+      ],
+      "priority": "high"
+    },
+    {
+      "id": "FR-007",
+      "name": "Integração com serviço de CEP",
+      "description": "Hipótese operacional: consultar CEP para preencher endereço no cadastro.",
+      "main_flow": [
+        "Informar CEP",
+        "Consultar serviço de CEP",
+        "Preencher endereço quando possível",
+        "Usuário confirma ou ajusta e salva"
+      ],
+      "known_errors": [
+        "CEP inválido ou não encontrado",
+        "Indisponibilidade do serviço de CEP",
+        "Erro do servidor"
+      ],
+      "priority": "medium"
+    },
+    {
+      "id": "FR-008",
+      "name": "Integração com serviço de e-mail",
+      "description": "Hipótese operacional: e-mail para fluxos do login próximo como recuperação de acesso; provedor a definir.",
+      "main_flow": [
+        "Disparar e-mail quando fluxo suportado ocorrer",
+        "Usuário conclui fluxo na interface"
+      ],
+      "known_errors": [
+        "Falha no envio do e-mail",
+        "Erro do servidor"
+      ],
+      "priority": "low"
+    }
+  ],
+  "non_functional_requirements": [
+    {
+      "category": "performance",
+      "specifications": [
+        "Busca na listagem com filtro por nome ou CPF deve responder em menos de 2 segundos em condições normais",
+        "Hipótese: demais endpoints síncronos com p95 abaixo de 150 ms exceto importação de CSV conforme tamanho do arquivo"
+      ]
+    },
+    {
+      "category": "availability",
+      "specifications": [
+        "99,5 por cento de uptime mensal"
+      ]
+    },
+    {
+      "category": "security",
+      "specifications": [
+        "Login obrigatório",
+        "Autorização por perfis fixos vendedor gerente dono suporte",
+        "Auditoria de alterações relevantes em cadastro e histórico de relacionamento",
+        "Hipótese: TLS em produção senhas com hash sessões protegidas"
+      ]
+    },
+    {
+      "category": "observability",
+      "specifications": [
+        "Logs estruturados",
+        "Métricas de erro por endpoint",
+        "Trilha de auditoria consultável",
+        "Alertas básicos de indisponibilidade"
+      ]
+    },
+    {
+      "category": "reliability",
+      "specifications": [
+        "Não permitir duplicidade de CPF",
+        "Importação idempotente para não duplicar histórico de vendas",
+        "Consistência entre cliente e vendas importadas via codigoCliente"
+      ]
+    },
+    {
+      "category": "compatibility",
+      "specifications": [
+        "Interface web responsiva desktop e mobile via navegador",
+        "APIs REST JSON versionadas em /v1",
+        "Execução em container para testes locais e futura implantação"
+      ]
+    },
+    {
+      "category": "compliance",
+      "specifications": [
+        "Sem regras formais adicionais neste momento além de boas práticas mínimas para dados pessoais e auditoria"
+      ]
+    },
+    {
+      "category": "accessibility",
+      "specifications": [
+        "Não se aplica nesta entrega além de boas práticas básicas de formulário com rótulos e mensagens claras"
+      ]
+    }
+  ],
+  "architecture": {
+    "approach": "Monólito web com frontend React API Node.js REST /v1 PostgreSQL como fonte da verdade empacotado em container para testes locais.",
+    "components": [
+      "Frontend web React",
+      "API backend Node.js",
+      "Banco PostgreSQL",
+      "Módulo de autenticação próprio",
+      "Módulo de auditoria",
+      "Módulo de importação de CSV com validação processamento e registro de importações"
+    ],
+    "integrations": [
+      "Importação manual de CSV exportado do PDV",
+      "Serviço de CEP para endereço",
+      "Serviço de e-mail para envio"
+    ]
+  },
+  "decisions_tradeoffs": [
+    {
+      "decision": "Frontend em React",
+      "justification": "Tecnologia amplamente difundida no mercado",
+      "trade_off": "Maior complexidade de build boas práticas de estado curva de aprendizado no frontend"
+    },
+    {
+      "decision": "Backend em Node.js",
+      "justification": "Tecnologia muito utilizada no mercado",
+      "trade_off": "Atenção a performance e concorrência dependência de bibliotecas gestão de versões"
+    },
+    {
+      "decision": "PostgreSQL como banco relacional",
+      "justification": "Custo e performance adequados ao caso",
+      "trade_off": "Migrações backups tuning custo potencial em versão gerenciada"
+    },
+    {
+      "decision": "Login próprio agora integração Google depois",
+      "justification": "Uso interno imediato com implantação inicial simples",
+      "trade_off": "Manter segurança de senhas e recuperação risco maior que IdP pronto"
+    },
+    {
+      "decision": "Containers locais primeiro cloud depois",
+      "justification": "Validar produto antes de comprometer infraestrutura",
+      "trade_off": "Retrabalho de infra diferenças local versus produção deploy adiado"
+    }
+  ],
+  "dependencies": [
+    {
+      "type": "technical",
+      "title": "Serviço de CEP estável",
+      "description": "Definir provedor chaves quando necessário e comportamento quando CEP não retorna dados."
+    },
+    {
+      "type": "organizational",
+      "title": "Campos obrigatórios e regras comerciais",
+      "description": "Definir obrigatoriedade e regras como condição de pagamento antes de fechar validações de formulário."
+    },
+    {
+      "type": "external",
+      "title": "Contrato do CSV do PDV",
+      "description": "Garantir colunas e formato compatíveis com importação e consistência de codigoCliente com o cadastro."
+    }
+  ],
+  "risks": [
+    {
+      "risk": "Baixa adesão dos vendedores ao registro pode reduzir utilidade do CRM",
+      "probability": "low",
+      "impact": "Poucos registros de cliente e histórico sistema pouco efetivo",
+      "mitigation": [
+        "Hipótese de processo registro mínimo antes de encerrar atendimento sujeito a alinhamento",
+        "UX rápida para essencial",
+        "Treinamento",
+        "Métricas por vendedor"
+      ],
+      "contingency_plan": "Dono supervisiona e define meta de cadastro para o time"
+    },
+    {
+      "risk": "Importação de vendas por CSV ficar inconsistente no dia a dia",
+      "probability": "medium",
+      "impact": "Vendas desatualizadas no histórico prejudicando recomendações e suporte",
+      "mitigation": [
+        "Validação rigorosa do CSV",
+        "Relatório de erros por linha",
+        "Idempotência por codigoPedido",
+        "Processo diário com responsável"
+      ],
+      "contingency_plan": "Correção rápida do arquivo e nova importação"
+    },
+    {
+      "risk": "Vazamento de dados sensíveis",
+      "probability": "low",
+      "impact": "Perda de confiança exposição de CPF telefone endereço riscos legais imagem",
+      "mitigation": [
+        "Controle de acesso por perfil",
+        "Auditoria"
+      ],
+      "contingency_plan": "Não definido gap explícito recomenda-se playbook mínimo antes de produção com dados reais"
+    },
+    {
+      "risk": "Performance de buscas degradar com crescimento da base",
+      "probability": "medium",
+      "impact": "Atendimento mais lento na consulta",
+      "mitigation": [
+        "Índices CPF nome",
+        "Paginação obrigatória",
+        "Cache das consultas mais comuns",
+        "Busca por nome modo começa com",
+        "Monitorar p95 e alertas"
+      ],
+      "contingency_plan": "Equipe analisa causa e corrige o mais rápido possível"
+    },
+    {
+      "risk": "Erros humanos no CSV exportado ou preparado",
+      "probability": "high",
+      "impact": "Importação incompleta ou dados incorretos no CRM",
+      "mitigation": [
+        "Template e instruções",
+        "Validação linha a linha",
+        "Pré-visualização antes de importar",
+        "Dry-run quando implementável",
+        "Bloquear importação se colunas divergirem"
+      ],
+      "contingency_plan": "Análise das importações e registros no banco para corrigir inconsistências"
+    }
+  ],
+  "acceptance_criteria": [
+    "Cadastrar cliente com validações bloqueando CPF duplicado e inválido e abrir ficha após sucesso",
+    "Listar clientes paginados e filtrar por nome ou CPF com mensagem quando vazio",
+    "Não exigir edição de cadastro após criação nesta entrega",
+    "Registrar histórico de relacionamento e ver lista atualizada no painel direito",
+    "Não exigir edição ou exclusão de histórico após salvo nesta entrega",
+    "Não exigir busca interna em históricos nesta entrega",
+    "Importar CSV com validação relatório por linha rejeitar cliente inexistente e não duplicar pedidos importados",
+    "Após importação bem-sucedida histórico de vendas visível na ficha",
+    "Tela de importações atualizada após cada execução",
+    "Login obrigatório e perfis definidos com atribuição simples nesta fase",
+    "Auditoria consultável para cadastro e histórico de relacionamento",
+    "Logs estruturados métricas de erro por endpoint alertas básicos de indisponibilidade"
+  ],
+  "testing_validation": {
+    "test_types": [
+      "Testes unitários",
+      "Testes de integração",
+      "Testes e2e básicos dos fluxos principais",
+      "Testes de segurança de login e perfis",
+      "Testes de carga leve em busca e importação de CSV"
+    ],
+    "strategy": "TDD para regras críticas; QA manual guiado por roteiro para fluxos principais; validação exploratória na loja com usuários reais"
+  }
+}

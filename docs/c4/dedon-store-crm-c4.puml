@@ -1,0 +1,643 @@
+@startuml dedon-store-crm-c4
+!pragma charset UTF-8
+skinparam packageStyle rectangle
+
+title C4 • Nível de Código - Dedon Store CRM
+
+package "Contratos públicos (/v1)" as pkg_rest {
+  interface RotasAutenticacao <<REST>> {
+    + efetuarLogin(payload: CredenciaisLogin): RespostaLoginTokenizado
+    note bottom
+      `POST /v1/auth/login`
+      • HTTP 200 com credenciais válidas
+      • HTTP 401 com credenciais inválidas
+      • HTTP 429 em caso de excesso de tentativas (gateway ou própria API)
+    end note
+  }
+
+  interface RotasClientes <<REST>> {
+    + listar(busca: ParametrosListagemCliente): PaginaClienteResumoDto
+    + criar(corpo: ClienteCadastroCompletoDto): ClienteCadastradoRespostaDto
+    note bottom
+      `GET /v1/clients?q=&page=&limit=`
+      • HTTP 200 com lista paginada; array vazio exibe estado vazio no frontend
+      • HTTP 400 quando parâmetros inválidos
+      • `POST /v1/clients`
+      • HTTP 201 com recurso criado (`Location` opcional)
+      • HTTP 409 se CPF duplicado
+      • HTTP 403 se perfil sem permissão
+    end note
+  }
+
+  interface RotasRelacionamento <<REST>> {
+    + listarEventos(identificacaoCliente: UUID): PaginaHistoricoRelacionamentoDto
+    + registrarEvento(identificacaoCliente: UUID, corpo: EventoRelacionamentoDto): EventoRelacionamentoCriadoDto
+    note bottom
+      `GET /v1/clients/:id/relationship-events`
+      `POST /v1/clients/:id/relationship-events`
+    end note
+  }
+
+  interface RotasVendasDoCliente <<REST>> {
+    + listarPorCliente(identificacaoCliente: UUID): PaginaVendasClienteDto
+    note bottom
+      `GET /v1/clients/:id/sales`
+    end note
+  }
+
+  interface RotasConsultaEnderecoPorCep <<REST>> {
+    + consultar(cepConsulta: texto): ProjecaoEnderecoRetorno
+    note bottom
+      `GET /v1/address/by-cep?cep=` (proxy para não expor chave no navegador)
+      • Timeout curto (~2 segundos) hipótese
+      • Sem retries agressivos no fluxo síncrono do formulário hipótese
+    end note
+  }
+
+  interface RotasImportacaoVendasCsv <<REST>> {
+    + importarMultipart(arquivo: FluxoMultipart): ExecucaoImportacaoRespostaDto
+    + listarExecucoes(buscaPaginacao: ParametrosListagemImports): PaginaImportsResumoDto
+    note bottom
+      `POST /v1/imports/sales` com `multipart/form-data` campo `file`
+      `GET /v1/imports?page=&limit=`
+      • HTTP 400 se arquivo/colunas obrigatórias ausentes: `codigoCliente`, `codigoPedido`, `dataHora`, `valorVenda`, `Produto`, `Quantidade`
+      • HTTP 202 (assíncrono) ou HTTP 200 (síncrono) segundo decisão de implementação
+    end note
+  }
+
+  interface RotasAuditoriaConsulta <<REST>> {
+    + consultarTrilhas(filtros: FiltroAuditoriaDto): PaginaEventosAuditoriaDto
+    note bottom
+      `GET /v1/audit/events?entityType=client&entityId=<uuid>`
+      • Resposta com usuário, tipo de evento, timestamp e resumo seguro hipótese
+    end note
+  }
+
+  interface RotasSaudeOpcional <<REST>> {
+    note bottom
+      `GET /health` e `GET /ready` quando adotados (hipótese)
+    end note
+  }
+}
+
+package "Payloads exemplo (alinhar ao OpenAPI)" <<DTO>> as pkg_dto {
+  class CredenciaisLogin <<struct>> {
+    + email : string
+    + password : string (placeholder em documentação apenas)
+    note bottom : Exemplo `{ "email": "usuario@loja.exemplo", "password": "<segredo>" }`
+  }
+
+  class RespostaLoginTokenizado <<struct>> {
+    + accessToken : string `<jwt_opcional>`
+    + tokenType : string `Bearer`
+    + expiresIn : int `3600`
+    + profile : string exemplo `vendedor`
+    note bottom
+      Exemplo FDD preservado:
+      `{ "accessToken": "<jwt_opcional>", "tokenType": "Bearer", "expiresIn": 3600, "profile": "vendedor" }`
+    end note
+  }
+
+  class ParametrosListagemCliente <<struct>> {
+    + q : texto (filtro nome ou CPF)
+    + page : int (padrão 1 hipótese)
+    + limit : int (padrão 20, máx. 100 hipótese arquivo FDD)
+  }
+
+  class EnderecoClienteDto <<struct>> {
+    + cep : string
+    + logradouro : string
+    + numero : string
+    + complemento : string
+    + bairro : string
+    + cidade : string
+    + estado : string
+    + pais : string
+  }
+
+  class SnapshotComercialDto <<struct>> {
+    + status : string `ativo/inativo exemplo`
+    + condicaoPagamento : string
+    + observacoes : string
+  }
+
+  class ClienteCadastroCompletoDto <<struct>> {
+    + nomeCompleto : string
+    + cpf : string
+    + dataNascimento : texto ISO exemplo FDD `1990-01-15`
+    + email : string
+    + telefone : string
+    + endereco : EnderecoClienteDto
+    + comercial : SnapshotComercialDto
+    + codigoCliente : string exemplo `PDV-12345`
+  }
+
+  class ClienteCadastradoRespostaDto <<struct>> {
+    + id : UUID
+    + nomeCompleto : string
+    + cpf : string
+    + createdAt : texto ISO exemplo `2026-05-08T12:00:00Z`
+  }
+
+  class ItemClienteResumoListaDto <<struct>> {
+    + id : UUID
+    + nomeCompleto : string
+    + cpf : string
+    + codigoCliente : string exemplo `PDV-12345`
+  }
+
+  class PaginaClienteResumoDto <<struct>> {
+    + items[] : ItemClienteResumoListaDto
+    + page : int
+    + limit : int
+    + total : int
+  }
+
+  class EventoRelacionamentoDto <<struct>> {
+    + occurredAt : texto ISO exemplo `2026-05-08T14:30:00Z`
+    + tipoRelacionamento : texto enum exemplo `suporte`
+    + tipoContato : texto exemplo `telefone`
+    + titulo : string
+    + descricao : string
+  }
+
+  class EventoRelacionamentoCriadoDto <<struct>> {
+    + id : UUID
+    + clientId : UUID
+    + occurredAt : texto ISO
+    + tipoRelacionamento : string
+    + tipoContato : string
+    + titulo : string
+    + createdAt : texto ISO exemplo `2026-05-08T14:31:00Z`
+  }
+
+  class ImportErroPorLinhaDto <<struct>> {
+    + line : int `42 exemplo`
+    + reason : texto `CLIENT_NOT_FOUND`
+    + codigoCliente : texto exemplo `X`
+  }
+
+  class ExecucaoImportacaoRespostaDto <<struct>> {
+    + importId : UUID texto exemplo FDD `"uuid"`
+    + status : string exemplo `completed`
+    + linesTotal : int exemplo `1000`
+    + linesImported : int exemplo `980`
+    + linesSkippedDuplicate : int exemplo `10`
+    + linesError : int exemplo `10`
+    + errors[] : ImportErroPorLinhaDto
+    note bottom
+      Exemplo oficial FDD preservado verbatim:
+      `{ "importId":"uuid","status":"completed","linesTotal":1000,"linesImported":980,"linesSkippedDuplicate":10,"linesError":10,"errors":[{"line":42,"reason":"CLIENT_NOT_FOUND","codigoCliente":"X"}] }`
+    end note
+  }
+
+  class PaginaHistoricoRelacionamentoDto <<DTO>> {
+    note bottom : Campos específicos alinhar ao modelo; MVP exige apenas listagem e criação
+  }
+
+  class PaginaVendasClienteDto <<DTO>> {
+    note bottom : Somente leitura pós-import; idempotência por `codigoPedido` e vínculo ao cliente no modelo físico
+  }
+
+  class ProjecaoEnderecoRetorno <<DTO>> {
+    note bottom : Contrato definido pelo provedor de CEP externo quando integração fechada
+  }
+
+  class ParametrosListagemImports <<DTO>> {
+    + page : int
+    + limit : int
+    note bottom : Mesmo padrão paginação das demais coleções quando fixado pela API `/v1`
+  }
+
+  class PaginaImportsResumoDto <<DTO>> {
+    note bottom : Lista de execuções de importações da tela de importação MVP
+  }
+
+  class FiltroAuditoriaDto <<DTO>> {
+    + entityType exemplo `client`
+    + entityId : UUID exemplo
+    note bottom : Filtros alinhar ao modelo de auditoria físico antes do release técnico
+  }
+
+  class PaginaEventosAuditoriaDto <<DTO>> {
+    note bottom : usuário tipo evento timestamp resumo payload sem dados sensíveis em excesso
+  }
+}
+
+package "Invariantes garantias comportamento MVP" <<policies>> as pkg_inv {
+  note as inv_txt
+    Invariantes escritas no arquivo FDD
+    • Um CPF único por cliente com constraint quando aplicável no DDL e validação na API
+    • Mesmo `codigoPedido` não gera duas vendas importadas equivalentes para o mesmo contexto de dados
+    • Eventos auditáveis obrigatórios não são silenciados para operações cobertas pela entrega inicial
+    • Importação falha inteira antes de ingestão se CSV inválido no cabeçalho segundo fluxo esperado MVP
+    • Importação permite falha parcial com relatório quando política permite (PRD: “X linhas com erro”)
+    • `codigoCliente` sem correspondência no CRM gera relatório linha e não persiste aquele fragmento segundo FDD
+    • Fallback de cadastro permite conclusão sem CEP se serviço externo falhar segundo FDD
+    • Fluxo SMTP/API de e-mail com falhas precisa repetir pela UI com mensagens genéricas conforme segurança FDD
+  end note
+}
+
+package "Convenções e cabeçalhos" <<policies>> as pkg_hdr {
+  note as hdr_txt
+    Convenções FDD `/v1`
+    • Header `Content-Type: application/json` exceto multipart da importação CSV
+    • Header `Authorization: Bearer <token>` ou cookie de sessão conforme adoção técnica
+    • Opcional `X-Request-Id` para correlação
+    • Tamanho máximo do CSV exemplo 20 MB (hipótese de infraestrutura)
+    • Paginação `limit` default 20; máximo 100 (hipótese)
+    • Versionamento em `/v1`; breaking changes exigiria `/v2`
+    Meta produto relacionada nos objetivos do FDD: listagem filtros menor que dois segundos; p95 abaixo de cento e cinquenta ms em endpoints síncronos exceto importação; SLA uptime noventa e nove vírgula cinco por cento mensal
+  end note
+}
+
+package "Resiliência" <<policies>> as pkg_res {
+  note as res_txt
+    Políticas FDD (resiliência e fallback)
+    • Timeouts curtos ao CEP e ao provedor de e-mail
+    • Retries apenas em operações idempotentes quando seguras (ex.: e-mail conforme política)
+    • Circuit breaker opcional em integrações CEP após taxa de falhas
+    • Importação volumosa pode usar job assíncrono ou fila interna ao Node (hipótese)
+    • Importação com cabeçalho divergente bloqueada antes das linhas; corpo válido permite falha parcial com relatório
+    • Falha no CEP não impede salvamento manual do cadastro
+    • Reimportação deve permanecer idempotente usando chave natural do pedido
+  end note
+}
+
+package "Observabilidade" <<policies>> as pkg_obs {
+  note as obs_txt
+    Observabilidade mínima (FDD)
+    • Histograma `http_server_duration_seconds` por rota e método
+    • Contador `http_server_errors_total` por rota e código
+    • Contadores `import_sales_lines_processed_total` e `import_sales_failures_total`
+    • `cep_lookup_total` e `cep_lookup_failures_total`
+    • `auth_login_failures_total` sem armazenar senha nos logs
+    • Logs estruturados JSON: timestamp, level, service, requestId, userId, route, durationMs, statusCode, errorCode
+    • Evitar registrar CPF, token ou senha em claro quando mascaráveis
+    • Tracing SPAN entrada HTTP consulta Postgres CEP job de import quando assíncrono
+    • Amostragem baseline exemplo dez por cento em produção; staging com trace mais completo (hipótese)
+    • Dashboards exemplo taxa 5xx, p95 endpoints críticos, filas de imports com falhas
+    • Alertas em healthchecks, erro acima do limiar, importações lentas segundo SLA hipótese
+  end note
+}
+
+package "Erros HTTP e tratamento" <<policies>> as pkg_errors {
+  note as errors_txt
+    • Entrada inválida: HTTP 400 com corpo estruturado
+    • CPF duplicado: HTTP 409 impede novo insert de cliente
+    • Não autenticado: HTTP 401; frontend redireciona para login
+    • Falta permissão por perfil: HTTP 403
+    • Cliente não encontrado: HTTP 404 no recurso
+    • CSV inválido: HTTP 400 após pré-validação de cabeçalho ou formato
+    • Erros linha a linha: HTTP 200 com relatório ou HTTP 422; contrato deve ser único na OpenAPI
+    • Persistência falha: HTTP 500 com log métrica e retries só onde idempotente
+    • CEP falha ou indisponível: degradar sem impedir salvamento cadastro manual
+    • E-mail recuperação falha: log alerta repetir usuário mensagem genérica segurança
+  end note
+}
+
+RotasAutenticacao --> CredenciaisLogin
+RotasAutenticacao --> RespostaLoginTokenizado
+RotasClientes --> ParametrosListagemCliente
+RotasClientes --> ClienteCadastroCompletoDto
+RotasClientes --> ClienteCadastradoRespostaDto
+RotasClientes --> PaginaClienteResumoDto
+RotasRelacionamento --> PaginaHistoricoRelacionamentoDto
+RotasRelacionamento --> EventoRelacionamentoDto
+RotasRelacionamento --> EventoRelacionamentoCriadoDto
+RotasVendasDoCliente --> PaginaVendasClienteDto
+RotasConsultaEnderecoPorCep --> ProjecaoEnderecoRetorno
+RotasImportacaoVendasCsv --> ExecucaoImportacaoRespostaDto
+RotasImportacaoVendasCsv --> ParametrosListagemImports
+RotasImportacaoVendasCsv --> PaginaImportsResumoDto
+RotasAuditoriaConsulta --> FiltroAuditoriaDto
+RotasAuditoriaConsulta --> PaginaEventosAuditoriaDto
+
+ClienteCadastroCompletoDto --> EnderecoClienteDto
+ClienteCadastroCompletoDto --> SnapshotComercialDto
+PaginaClienteResumoDto --> ItemClienteResumoListaDto
+ExecucaoImportacaoRespostaDto --> ImportErroPorLinhaDto
+
+@enduml
+@startuml dedon-store-crm-c4
+!pragma charset UTF-8
+skinparam packageStyle rectangle
+
+title C4 • Nível de Código • Dedon Store CRM
+
+package "Contratos públicos (/v1)" as pkg_rest {
+  interface RotasAutenticacao <<REST>> {
+    + efetuarLogin(payload: CredenciaisLogin): RespostaLoginTokenizado
+    note bottom
+      `POST /v1/auth/login`
+      • HTTP 200 com credenciais válidas
+      • HTTP 401 com credenciais inválidas
+      • HTTP 429 em caso de excesso de tentativas (gateway ou própria API)
+    end note
+  }
+
+  interface RotasClientes <<REST>> {
+    + listar(busca: ParametrosListagemCliente): PaginaClienteResumoDto
+    + criar(corpo: ClienteCadastroCompletoDto): ClienteCadastradoRespostaDto
+    note bottom
+      `GET /v1/clients?q=&page=&limit=`
+      • HTTP 200 com lista paginada; array vazio exibe estado vazio no frontend
+      • HTTP 400 quando parâmetros inválidos
+      • `POST /v1/clients`
+      • HTTP 201 com recurso criado (`Location` opcional)
+      • HTTP 409 se CPF duplicado
+      • HTTP 403 se perfil sem permissão
+    end note
+  }
+
+  interface RotasRelacionamento <<REST>> {
+    + listarEventos(identificacaoCliente: UUID): PaginaHistoricoRelacionamentoDto
+    + registrarEvento(identificacaoCliente: UUID, corpo: EventoRelacionamentoDto): EventoRelacionamentoCriadoDto
+    note bottom
+      `GET /v1/clients/:id/relationship-events`
+      `POST /v1/clients/:id/relationship-events`
+    end note
+  }
+
+  interface RotasVendasDoCliente <<REST>> {
+    + listarPorCliente(identificacaoCliente: UUID): PaginaVendasClienteDto
+    note bottom
+      `GET /v1/clients/:id/sales`
+    end note
+  }
+
+  interface RotasConsultaEnderecoPorCep <<REST>> {
+    + consultar(cepConsulta: texto): ProjecaoEnderecoRetorno
+    note bottom
+      `GET /v1/address/by-cep?cep=` (proxy para não expor chave no navegador)
+      • Timeout curto (~2 segundos) hipótese
+      • Sem retries agressivos no fluxo síncrono do formulário hipótese
+    end note
+  }
+
+  interface RotasImportacaoVendasCsv <<REST>> {
+    + importarMultipart(arquivo: FluxoMultipart): ExecucaoImportacaoRespostaDto
+    + listarExecucoes(buscaPaginacao: ParametrosListagemImports): PaginaImportsResumoDto
+    note bottom
+      `POST /v1/imports/sales` com `multipart/form-data` campo `file`
+      `GET /v1/imports?page=&limit=`
+      • HTTP 400 se arquivo/colunas obrigatórias ausentes: `codigoCliente`, `codigoPedido`, `dataHora`, `valorVenda`, `Produto`, `Quantidade`
+      • HTTP 202 (assíncrono) ou HTTP 200 (síncrono) segundo decisão de implementação
+    end note
+  }
+
+  interface RotasAuditoriaConsulta <<REST>> {
+    + consultarTrilhas(filtros: FiltroAuditoriaDto): PaginaEventosAuditoriaDto
+    note bottom
+      `GET /v1/audit/events?entityType=client&entityId=<uuid>`
+      • Resposta com usuário, tipo de evento, timestamp e resumo seguro hipótese
+    end note
+  }
+
+  interface RotasSaudeOpcional <<REST>> {
+    note bottom
+      `GET /health` e `GET /ready` quando adotados (hipótese)
+    end note
+  }
+}
+
+package "Payloads exemplo (alinhar ao OpenAPI)" <<DTO>> as pkg_dto {
+  class CredenciaisLogin <<struct>> {
+    + email : string
+    + password : string (placeholder em documentação apenas)
+    note bottom : Exemplo `{ "email": "usuario@loja.exemplo", "password": "<segredo>" }`
+  }
+
+  class RespostaLoginTokenizado <<struct>> {
+    + accessToken : string `<jwt_opcional>`
+    + tokenType : string `Bearer`
+    + expiresIn : int `3600`
+    + profile : string exemplo `vendedor`
+    note bottom
+      Exemplo FDD preservado:
+      `{ "accessToken": "<jwt_opcional>", "tokenType": "Bearer", "expiresIn": 3600, "profile": "vendedor" }`
+    end note
+  }
+
+  class ParametrosListagemCliente <<struct>> {
+    + q : texto (filtro nome ou CPF)
+    + page : int (padrão 1 hipótese)
+    + limit : int (padrão 20, máx. 100 hipótese arquivo FDD)
+  }
+
+  class EnderecoClienteDto <<struct>> {
+    + cep : string
+    + logradouro : string
+    + numero : string
+    + complemento : string
+    + bairro : string
+    + cidade : string
+    + estado : string
+    + pais : string
+  }
+
+  class SnapshotComercialDto <<struct>> {
+    + status : string `ativo/inativo exemplo`
+    + condicaoPagamento : string
+    + observacoes : string
+  }
+
+  class ClienteCadastroCompletoDto <<struct>> {
+    + nomeCompleto : string
+    + cpf : string
+    + dataNascimento : texto ISO exemplo FDD `1990-01-15`
+    + email : string
+    + telefone : string
+    + endereco : EnderecoClienteDto
+    + comercial : SnapshotComercialDto
+    + codigoCliente : string exemplo `PDV-12345`
+  }
+
+  class ClienteCadastradoRespostaDto <<struct>> {
+    + id : UUID
+    + nomeCompleto : string
+    + cpf : string
+    + createdAt : texto ISO exemplo `2026-05-08T12:00:00Z`
+  }
+
+  class ItemClienteResumoListaDto <<struct>> {
+    + id : UUID
+    + nomeCompleto : string
+    + cpf : string
+    + codigoCliente : string exemplo `PDV-12345`
+  }
+
+  class PaginaClienteResumoDto <<struct>> {
+    + items[] : ItemClienteResumoListaDto
+    + page : int
+    + limit : int
+    + total : int
+  }
+
+  class EventoRelacionamentoDto <<struct>> {
+    + occurredAt : texto ISO exemplo `2026-05-08T14:30:00Z`
+    + tipoRelacionamento : texto enum exemplo `suporte`
+    + tipoContato : texto exemplo `telefone`
+    + titulo : string
+    + descricao : string
+  }
+
+  class EventoRelacionamentoCriadoDto <<struct>> {
+    + id : UUID
+    + clientId : UUID
+    + occurredAt : texto ISO
+    + tipoRelacionamento : string
+    + tipoContato : string
+    + titulo : string
+    + createdAt : texto ISO exemplo `2026-05-08T14:31:00Z`
+  }
+
+  class ImportErroPorLinhaDto <<struct>> {
+    + line : int `42 exemplo`
+    + reason : texto `CLIENT_NOT_FOUND`
+    + codigoCliente : texto exemplo `X`
+  }
+
+  class ExecucaoImportacaoRespostaDto <<struct>> {
+    + importId : UUID texto exemplo FDD `"uuid"`
+    + status : string exemplo `completed`
+    + linesTotal : int exemplo `1000`
+    + linesImported : int exemplo `980`
+    + linesSkippedDuplicate : int exemplo `10`
+    + linesError : int exemplo `10`
+    + errors[] : ImportErroPorLinhaDto
+    note bottom
+      Exemplo oficial FDD preservado verbatim:
+      `{ "importId":"uuid","status":"completed","linesTotal":1000,"linesImported":980,"linesSkippedDuplicate":10,"linesError":10,"errors":[{"line":42,"reason":"CLIENT_NOT_FOUND","codigoCliente":"X"}] }`
+    end note
+  }
+
+  class PaginaHistoricoRelacionamentoDto <<DTO>> {
+    note bottom : Campos específicos alinhar ao modelo; MVP exige apenas listagem e criação
+  }
+
+  class PaginaVendasClienteDto <<DTO>> {
+    note bottom : Somente leitura pós-import; idempotência por `codigoPedido` e vínculo ao cliente no modelo físico
+  }
+
+  class ProjecaoEnderecoRetorno <<DTO>> {
+    note bottom : Contrato definido pelo provedor de CEP externo quando integração fechada
+  }
+
+  class ParametrosListagemImports <<DTO>> {
+    + page : int
+    + limit : int
+    note bottom : Mesmo padrão paginação das demais coleções quando fixado pela API `/v1`
+  }
+
+  class PaginaImportsResumoDto <<DTO>> {
+    note bottom : Lista de execuções de importações da tela de importação MVP
+  }
+
+  class FiltroAuditoriaDto <<DTO>> {
+    + entityType exemplo `client`
+    + entityId : UUID exemplo
+    note bottom : Filtros alinhar ao modelo de auditoria físico antes do release técnico
+  }
+
+  class PaginaEventosAuditoriaDto <<DTO>> {
+    note bottom : usuário tipo evento timestamp resumo payload sem dados sensíveis em excesso
+  }
+}
+
+package "Invariantes garantias comportamento MVP" <<policies>> as pkg_inv {
+  note as inv_txt
+    Invariantes escritas no arquivo FDD
+    • Um CPF único por cliente com constraint quando aplicável no DDL e validação na API
+    • Mesmo `codigoPedido` não gera duas vendas importadas equivalentes para o mesmo contexto de dados
+    • Eventos auditáveis obrigatórios não são silenciados para operações cobertas pela entrega inicial
+    • Importação falha inteira antes de ingestão se CSV inválido no cabeçalho segundo fluxo esperado MVP
+    • Importação permite falha parcial com relatório quando política permite (PRD: “X linhas com erro”)
+    • `codigoCliente` sem correspondência no CRM gera relatório linha e não persiste aquele fragmento segundo FDD MVP
+    • Fallback de cadastro permite conclusão sem CEP se serviço externo falhar segundo FDD
+    • Fluxo SMTP/API de e-mail com falhas precisa repetir pela UI com mensagens genéricas conforme segurança FDD
+  end note
+}
+
+package "Convenções e cabeçalhos" <<policies>> as pkg_hdr {
+  note as hdr_txt
+    Convenções FDD `/v1`
+    • Header `Content-Type: application/json` exceto multipart da importação CSV
+    • Header `Authorization: Bearer <token>` ou cookie de sessão conforme adoção técnica
+    • Opcional `X-Request-Id` para correlação
+    • Tamanho máximo do CSV exemplo 20 MB (hipótese de infraestrutura)
+    • Paginação `limit` default 20; máximo 100 (hipótese)
+    • Versionamento em `/v1`; breaking changes exigiria `/v2`
+    Meta produto relacionada nos objetivos do FDD: listagem filtros menor que dois segundos; p95 abaixo de cento e cinquenta ms em endpoints síncronos exceto importação; SLA uptime noventa e nove vírgula cinco por cento mensal
+  end note
+}
+
+package "Resiliência" <<policies>> as pkg_res {
+  note as res_txt
+    Políticas FDD (resiliência e fallback)
+    • Timeouts curtos ao CEP e ao provedor de e-mail
+    • Retries apenas em operações idempotentes quando seguras (ex.: e-mail conforme política)
+    • Circuit breaker opcional em integrações CEP após taxa de falhas
+    • Importação volumosa pode usar job assíncrono ou fila interna ao Node (hipótese)
+    • Importação com cabeçalho divergente bloqueada antes das linhas; corpo válido permite falha parcial com relatório
+    • Falha no CEP não impede salvamento manual do cadastro
+    • Reimportação deve permanecer idempotente usando chave natural do pedido
+  end note
+}
+
+package "Observabilidade" <<policies>> as pkg_obs {
+  note as obs_txt
+    Observabilidade mínima (FDD)
+    • Histograma `http_server_duration_seconds` por rota e método
+    • Contador `http_server_errors_total` por rota e código
+    • Contadores `import_sales_lines_processed_total` e `import_sales_failures_total`
+    • `cep_lookup_total` e `cep_lookup_failures_total`
+    • `auth_login_failures_total` sem armazenar senha nos logs
+    • Logs estruturados JSON: timestamp, level, service, requestId, userId, route, durationMs, statusCode, errorCode
+    • Evitar registrar CPF, token ou senha em claro quando mascaráveis
+    • Tracing SPAN entrada HTTP consulta Postgres CEP job de import quando assíncrono
+    • Amostragem baseline exemplo dez por cento em produção; staging com trace mais completo (hipótese)
+    • Dashboards exemplo taxa 5xx, p95 endpoints críticos, filas de imports com falhas
+    • Alertas em healthchecks, erro acima do limiar, importações lentas segundo SLA hipótese
+  end note
+}
+
+package "Erros HTTP e tratamento" <<policies>> as pkg_errors {
+  note as errors_txt
+    Matriz de erros (FDD)
+    • Entrada inválida: HTTP 400 com corpo estruturado
+    • CPF duplicado: HTTP 409 impede novo insert de cliente
+    • Não autenticado: HTTP 401; frontend redireciona para login
+    • Falta permissão por perfil: HTTP 403
+    • Cliente não encontrado: HTTP 404 no recurso
+    • CSV inválido: HTTP 400 após pré-validação de cabeçalho ou formato
+    • Erros linha a linha: HTTP 200 com relatório ou HTTP 422; contrato deve ser único na OpenAPI
+    • Persistência falha: HTTP 500 com log métrica e retries só onde idempotente
+    • CEP falha ou indisponível: degradar sem impedir salvamento cadastro manual
+    • E-mail recuperação falha: log alerta repetir usuário mensagem genérica segurança
+  end note
+}
+
+RotasAutenticacao --> CredenciaisLogin
+RotasAutenticacao --> RespostaLoginTokenizado
+RotasClientes --> ParametrosListagemCliente
+RotasClientes --> ClienteCadastroCompletoDto
+RotasClientes --> ClienteCadastradoRespostaDto
+RotasClientes --> PaginaClienteResumoDto
+RotasRelacionamento --> PaginaHistoricoRelacionamentoDto
+RotasRelacionamento --> EventoRelacionamentoDto
+RotasRelacionamento --> EventoRelacionamentoCriadoDto
+RotasVendasDoCliente --> PaginaVendasClienteDto
+RotasConsultaEnderecoPorCep --> ProjecaoEnderecoRetorno
+RotasImportacaoVendasCsv --> ExecucaoImportacaoRespostaDto
+RotasImportacaoVendasCsv --> ParametrosListagemImports
+RotasImportacaoVendasCsv --> PaginaImportsResumoDto
+RotasAuditoriaConsulta --> FiltroAuditoriaDto
+RotasAuditoriaConsulta --> PaginaEventosAuditoriaDto
+
+ClienteCadastroCompletoDto --> EnderecoClienteDto
+ClienteCadastroCompletoDto --> SnapshotComercialDto
+PaginaClienteResumoDto --> ItemClienteResumoListaDto
+ExecucaoImportacaoRespostaDto --> ImportErroPorLinhaDto
+
+@enduml

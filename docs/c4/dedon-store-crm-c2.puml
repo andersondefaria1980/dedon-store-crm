@@ -1,0 +1,39 @@
+@startuml dedon-store-crm-c2
+!pragma charset UTF-8
+!include <C4/C4_Container>
+
+title C2 • Container - Dedon Store CRM
+
+Person(person_user, "Usuário da loja", "Vendedor, gerente, dono ou suporte")
+
+System_Boundary(boundary_crm, "Dedon Store CRM") {
+  Container(container_spa, "Aplicação Web", "SPA React 18+", "UI: listagem, ficha, importação CSV, auditoria")
+  Container(container_api, "Backend API REST", "Node.js 20+/22+", "Contratos `/v1`, auth, persistência")
+  ContainerDb(container_db, "Banco PostgreSQL", "PostgreSQL 15+", "Cliente, relacionamento, vendas, auditoria")
+}
+
+Container_Ext(ext_cep, "Serviço de CEP", "HTTP API", "Autocomplete de endereço")
+Container_Ext(ext_email, "Provedor de e-mail", "SMTP/API", "Recuperação e mensagens")
+
+Rel(person_user, container_spa, "Usa", "HTTPS/TLS prod (hipótese)")
+Rel(container_spa, container_api, "Consumo JSON REST", "HTTPS `/v1`")
+Rel(container_api, container_db, "Lê/escreve", "TCP/pg")
+Rel(container_api, ext_cep, "Consulta por CEP", "HTTP timeout curto (hipótese)")
+Rel(container_api, ext_email, "Envio assíncrono", "timeouts e backoff (política)")
+
+note right of container_api
+  Entrega (MVP)
+  • Import CSV idempotente e registro por execução
+  • Observabilidade: logs estruturados e métricas
+  Containers (runtime)
+  • Imagens Docker/Compose para parity local e CI
+end note
+
+note right of container_spa
+  Web
+  • Rotas protegidas; estado de sessão/Bearer conforme backend
+end note
+
+LAYOUT_TOP_DOWN()
+SHOW_LEGEND()
+@enduml

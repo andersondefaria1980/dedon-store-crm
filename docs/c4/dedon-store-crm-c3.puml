@@ -1,0 +1,65 @@
+@startuml dedon-store-crm-c3
+!pragma charset UTF-8
+!include <C4/C4_Component>
+
+title C3 • Componente - Dedon Store CRM
+
+Person(person_fe, "Usuário (via SPA)", "Operação diária")
+Container(web_spa, "Aplicação Web", "SPA React", "Consome endpoints `/v1`")
+ContainerDb(db_pg, "Banco PostgreSQL", "PostgreSQL 15+", "ACID")
+Container_Ext(ext_cep, "Serviço de CEP", "HTTP", "Autocomplete")
+Container_Ext(ext_email, "Provedor de e-mail", "SMTP/API", "Operacional")
+
+Container_Boundary(backend, "Backend API REST /v1") {
+  Component(comp_http, "HTTP Layer", "Express ou equivalente Node", "Roteamento, auth middleware, multipart")
+  Component(comp_auth, "Autenticação e perfis", "Node.js", "Login `/v1/auth/login`; RBAC perfis fixos")
+  Component(comp_clients, "Módulo Clientes", "Node.js", "Criar listar `/v1/clients`; unicidade de CPF")
+  Component(comp_relation, "Módulo Relacionamento", "Node.js", "REST `/relationship-events` criar/listar")
+  Component(comp_sales, "Módulo Histórico de vendas", "Node.js", "GET `/v1/clients/:id/sales` após import")
+  Component(comp_import, "Módulo Importação CSV", "Node.js", "`POST /v1/imports/sales`; relatório linha a linha")
+  Component(comp_audit, "Auditoria", "Node.js", "GET `/v1/audit/events`; eventos cobertos pelo MVP")
+  Component(comp_geo, "Proxy endereço/CEP", "Node.js", "GET `/v1/address/by-cep`; timeout curto")
+  Component(comp_mail, "Integração E-mail", "Node.js", "Recuperação e alertas quando previstos")
+  Component(comp_obs, "Observabilidade", "OpenTelemetry/logs", "Spans HTTP PostgreSQL jobs import quando assíncrono")
+}
+
+Rel(person_fe, web_spa, "Usa UI")
+Rel(web_spa, comp_http, "HTTPS JSON `/v1`", "Bearer ou cookie definido pelo backend hipótese")
+Rel(comp_http, comp_auth, "Autorização por rota/perfil antes de recurso protegido")
+Rel(comp_http, comp_clients, "Fluxos de cliente paginados filtrados")
+Rel(comp_http, comp_relation, "Registro e lista de relacionamento na ficha")
+Rel(comp_http, comp_sales, "Histórico de vendas consolidado pela importação")
+Rel(comp_http, comp_import, "`multipart/form-data` CSV conforme `/v1/imports/sales`")
+Rel(comp_http, comp_audit, "Consulta trilhas autorizadas")
+Rel(comp_http, comp_geo, "Autocomplete de endereço no cadastro")
+Rel(comp_http, comp_mail, "Dispara uso de recuperação SMTP/API provider")
+Rel(comp_auth, db_pg, "Credenciais e perfil armazenados")
+Rel(comp_clients, db_pg, "Transações cliente e constraints CPF único")
+Rel(comp_relation, db_pg, "Eventos relacionamento imutável na entrega inicial")
+Rel(comp_sales, db_pg, "Vendas importadas e idempotência no modelo")
+Rel(comp_import, db_pg, "`imports` erro por linha e vendas quando aplicável pelo design")
+Rel(comp_audit, db_pg, "Tabela auditoria estrutura do produto MVP")
+Rel(comp_geo, ext_cep, "Chamadas com circuit breaker opcional hipótese")
+Rel(comp_mail, ext_email, "Envio outbound com backoff seguro apenas onde idempotente política MVP")
+
+note right of comp_import
+  Import CSV
+  • Cabeçalho divergente bloqueia processamento inteiro antes das linhas
+  • Falha parcial relatada cliente inexistente e schema linha quando aceito MVP
+end note
+
+note right of comp_auth
+  Autenticação MVP
+  • Hash moderno TLS produção obrigatório hipótese
+  • Middleware `Authorization` Bearer ou sessão servidor hipótese
+end note
+
+note right of comp_obs
+  Observabilidade
+  • Métricas p95 erro import healthchecks hipótese
+  • Logs estruturados sem CPF/token em claro quando mascarável
+end note
+
+LAYOUT_LEFT_RIGHT()
+SHOW_LEGEND()
+@enduml

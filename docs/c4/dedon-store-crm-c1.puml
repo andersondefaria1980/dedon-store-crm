@@ -1,0 +1,37 @@
+@startuml dedon-store-crm-c1
+!pragma charset UTF-8
+!include <C4/C4_Context>
+title C1 • Contexto do Sistema - Dedon Store CRM
+LAYOUT_LEFT_RIGHT()
+
+Person(vendedor, "Vendedor")
+Person(gerente, "Gerente")
+Person(dono, "Dono")
+Person(suporte, "Suporte")
+
+System(dedon_crm, "Dedon Store CRM", "Monólito web + API REST /v1 para gestão de clientes, histórico e vendas importadas")
+
+System_Ext(cep_service, "Serviço CEP", "API externa para preenchimento de endereço")
+System_Ext(email_service, "Serviço de E-mail", "Provedor de e-mail para fluxos operacionais")
+System_Ext(pdv_legacy, "PDV (Arquivo CSV)", "Exporta CSV usado pela importação manual")
+
+Rel(vendedor, dedon_crm, "Usa / Interage (web UI)")
+Rel(gerente, dedon_crm, "Usa / Consulta auditoria")
+Rel(dono, dedon_crm, "Acesso administrativo")
+Rel(suporte, dedon_crm, "Registra eventos de relacionamento")
+
+Rel(dedon_crm, cep_service, "Consulta CEP (preenchimento de endereço)")
+Rel(dedon_crm, email_service, "Envia notificações operacionais")
+Rel(pdv_legacy, dedon_crm, "Fornece CSV para importação manual")
+
+SHOW_LEGEND()
+
+note right of dedon_crm
+  Propósito
+  • Centralizar cadastro e histórico substituindo planilhas
+  • Importação manual de vendas via CSV (idempotente)
+  • Autenticação obrigatória e perfis fixos
+end note
+
+@enduml
+
